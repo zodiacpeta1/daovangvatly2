@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Đào Vàng Vật Lý</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            touch-action: none; /* Prevent pull-to-refresh on mobile */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+            background: linear-gradient(to bottom, #8B4513 0%, #5C3A21 20%, #3E2723 100%);
+        }
+        /* Custom animation for modal */
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-popIn {
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="relative select-none text-gray-800">
+
+    <!-- Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI Overlay (Always visible during gameplay) -->
+    <div id="uiLayer" class="absolute top-0 left-0 w-full p-4 flex justify-between items-start pointer-events-none">
+        <div class="bg-amber-100/90 border-2 border-amber-600 rounded-lg px-4 py-2 shadow-lg font-bold text-xl text-amber-900 pointer-events-auto">
+            Điểm: <span id="scoreDisplay">0</span>
+        </div>
+        <div class="bg-amber-100/90 border-2 border-amber-600 rounded-lg px-4 py-2 shadow-lg font-bold text-xl text-amber-900 pointer-events-auto">
+            Màn: <span id="levelDisplay">1</span>
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="startScreen" class="absolute inset-0 bg-black/80 flex items-center justify-center z-50">
+        <div class="bg-amber-50 p-8 rounded-2xl max-w-md w-full text-center shadow-2xl border-4 border-amber-500 animate-popIn">
+            <h1 class="text-4xl font-extrabold text-amber-600 mb-4">ĐÀO VÀNG VẬT LÝ</h1>
+            <p class="text-lg mb-6 text-gray-700">Canh góc và nhấn để thả ngàm.<br>Mỗi lần đào được vàng, bạn sẽ phải vượt qua một câu hỏi Vật Lý để nhận điểm!</p>
+            <button id="startBtn" class="bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-8 rounded-full text-xl transition transform hover:scale-105 active:scale-95 shadow-lg border-b-4 border-amber-700">
+                BẮT ĐẦU CHƠI
+            </button>
+        </div>
+    </div>
+
+    <!-- Question Modal -->
+    <div id="questionModal" class="hidden absolute inset-0 bg-black/80 flex items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-2xl max-w-lg w-[90%] shadow-2xl border-4 border-blue-500 flex flex-col animate-popIn">
+            <div class="flex items-center gap-3 mb-4 text-blue-600">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <h2 class="text-2xl font-bold uppercase tracking-wide">Câu hỏi Vật Lý</h2>
+            </div>
+            <p id="questionText" class="text-xl font-medium mb-6 text-gray-800 leading-relaxed min-h-[4rem]"></p>
+            <div id="answersContainer" class="flex flex-col gap-3">
+                <!-- Answer buttons will be injected here -->
+            </div>
+            <div id="feedbackBox" class="hidden mt-6 p-4 rounded-xl text-center font-bold text-lg animate-popIn">
+                <!-- Feedback (Correct/Wrong) -->
+            </div>
+            <button id="continueBtn" class="hidden mt-4 bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-xl text-lg transition transform active:scale-95">
+                Tiếp tục đào
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over / Level Complete (Optional wrapper) -->
+    <div id="levelCompleteModal" class="hidden absolute inset-0 bg-black/80 flex items-center justify-center z-50">
+         <div class="bg-green-50 p-8 rounded-2xl max-w-sm w-full text-center shadow-2xl border-4 border-green-500 animate-popIn">
+            <h2 class="text-3xl font-bold text-green-600 mb-2">Hoàn thành màn!</h2>
+            <p class="text-lg text-gray-600 mb-6">Bạn đã dọn sạch mỏ vàng này.</p>
+            <button id="nextLevelBtn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-8 rounded-full text-xl transition transform hover:scale-105 active:scale-95 shadow-lg border-b-4 border-green-700">
+                Qua Màn Kế Tiếp
+            </button>
+         </div>
+    </div>
+
+    <script>
+        // --- 1. GAME DATA & CONFIGURATION ---
+        const physicsQuestions = [
+            { q: "Đơn vị đo lực trong hệ SI là gì?", options: ["Joule (J)", "Newton (N)", "Watt (W)", "Pascal (Pa)"], ans: 1 },
+            { q: "Định luật II Newton được biểu diễn bằng công thức nào?", options: ["F = m/a", "F = m.a", "F = v/t", "F = P/S"], ans: 1 },
+            { q: "Vận tốc ánh sáng trong chân không xấp xỉ bao nhiêu?", options: ["300.000 km/s", "340 m/s", "1.000 km/s", "150.000 km/s"], ans: 0 },
+            { q: "Gia tốc rơi tự do (g) trên Trái Đất có giá trị trung bình khoảng:", options: ["8.9 m/s²", "9.8 m/s²", "10.5 m/s²", "11.2 m/s²"], ans: 1 },
+            { q: "Công cơ học được tính bằng công thức nào khi lực cùng hướng chuyển dời?", options: ["A = P.t", "A = m.g.h", "A = F.s", "A = F/s"], ans: 2 },
+            { q: "Đơn vị của điện trở là gì?", options: ["Vôn (V)", "Ampe (A)", "Ôm (Ω)", "Oát (W)"], ans: 2 },
+            { q: "Hiện tượng tia sáng bị gãy khúc khi truyền qua mặt phân cách giữa 2 môi trường trong suốt gọi là:", options: ["Phản xạ ánh sáng", "Khúc xạ ánh sáng", "Nhiễu xạ ánh sáng", "Tán sắc ánh sáng"], ans: 1 },
+            { q: "Ai là người tìm ra Định luật Vạn vật Hấp dẫn?", options: ["Albert Einstein", "Galileo Galilei", "Isaac Newton", "Nikola Tesla"], ans: 2 },
+            { q: "Nhiệt độ sôi của nước ở điều kiện áp suất tiêu chuẩn là bao nhiêu?", options: ["0 °C", "50 °C", "100 °C", "273 °C"], ans: 2 },
+            { q: "Dụng cụ dùng để đo hiệu điện thế là gì?", options: ["Ampe kế", "Vôn kế", "Công tơ điện", "Nhiệt kế"], ans: 1 },
+            { q: "Lực đẩy Ác-si-mét tác dụng lên một vật nhúng trong chất lỏng có hướng như thế nào?", options: ["Từ trên xuống dưới", "Từ dưới lên trên", "Sang trái", "Sang phải"], ans: 1 },
+            { q: "Công thức tính động năng của một vật là:", options: ["Wd = m.v", "Wd = m.g.h", "Wd = 1/2 m.v²", "Wd = m.a"], ans: 2 }
+        ];
+
+        // Shuffle questions
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+        let questionBank = [...physicsQuestions];
+        shuffleArray(questionBank);
+        let currentQuestionIndex = 0;
+
+        // --- 2. CANVAS SETUP ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- 3. GAME VARIABLES & OBJECTS ---
+        let gameState = 'START'; // START, PLAYING, PAUSED (Question), LEVEL_COMPLETE
+        let score = 0;
+        let level = 1;
+        let animationId;
+        
+        const MINER_Y = 60; // Top position
+        const BASE_CLAW_LENGTH = 70;
+        const MAX_CLAW_ANGLE = Math.PI / 2.5; // ~72 degrees
+        
+        let claw = {
+            x: width / 2,
+            y: MINER_Y,
+            angle: 0,
+            length: BASE_CLAW_LENGTH,
+            swingDir: 1, // 1 for right, -1 for left
+            swingSpeed: 0.025,
+            shootSpeed: 15,
+            baseRetractSpeed: 12,
+            state: 'SWING', // SWING, SHOOT, RETRACT
+            grabbedGold: null
+        };
+
+        let golds = [];
+        let currentGoldValue = 0; // Temp variable to hold points before answering
+
+        // Generate Gold
+        function generateGolds() {
+            golds = [];
+            const numGolds = 6 + Math.floor(level * 1.5);
+            const topMargin = MINER_Y + BASE_CLAW_LENGTH + 100;
+            
+            for (let i = 0; i < numGolds; i++) {
+                // Determine size randomly
+                const type = Math.random();
+                let radius, points, weight;
+                if (type > 0.8) { // Huge
+                    radius = 35 + Math.random() * 10;
+                    points = 500;
+                    weight = 0.2; // Slows retract significantly
+                } else if (type > 0.4) { // Medium
+                    radius = 20 + Math.random() * 10;
+                    points = 250;
+                    weight = 0.5;
+                } else { // Small
+                    radius = 10 + Math.random() * 5;
+                    points = 50;
+                    weight = 0.9; // Fast retract
+                }
+
+                // Find a non-overlapping position
+                let validPos = false;
+                let gx, gy;
+                let attempts = 0;
+                while (!validPos && attempts < 100) {
+                    gx = radius + Math.random() * (width - radius * 2);
+                    gy = topMargin + radius + Math.random() * (height - topMargin - radius * 2);
+                    
+                    validPos = true;
+                    for (let existing of golds) {
+                        let dist = Math.hypot(gx - existing.x, gy - existing.y);
+                        if (dist < radius + existing.radius + 10) {
+                            validPos = false;
+                            break;
+                        }
+                    }
+                    attempts++;
+                }
+
+                if (validPos) {
+                    golds.push({ x: gx, y: gy, radius: radius, points: points, weight: weight, grabbed: false });
+                }
+            }
+        }
+
+        // --- 4. GAME LOOP & LOGIC ---
+
+        function update() {
+            if (gameState !== 'PLAYING') return;
+
+            // Update Claw position base on screen resize
+            claw.x = width / 2;
+
+            if (claw.state === 'SWING') {
+                claw.angle += claw.swingSpeed * claw.swingDir;
+                if (claw.angle > MAX_CLAW_ANGLE || claw.angle < -MAX_CLAW_ANGLE) {
+                    claw.swingDir *= -1; // Reverse direction
+                }
+            } 
+            else if (claw.state === 'SHOOT') {
+                claw.length += claw.shootSpeed;
+                
+                // Calculate claw tip coords
+                const tipX = claw.x + claw.length * Math.sin(claw.angle);
+                const tipY = claw.y + claw.length * Math.cos(claw.angle);
+
+                // Collision detection with bounds
+                if (tipX < 0 || tipX > width || tipY > height) {
+                    claw.state = 'RETRACT';
+                }
+
+                // Collision detection with Gold
+                for (let gold of golds) {
+                    if (!gold.grabbed) {
+                        const dist = Math.hypot(tipX - gold.x, tipY - gold.y);
+                        if (dist < gold.radius + 10) { // +10 for generous hitbox
+                            gold.grabbed = true;
+                            claw.grabbedGold = gold;
+                            claw.state = 'RETRACT';
+                            // Adjust tip exactly to gold center for visual niceness
+                            claw.length = Math.hypot(gold.x - claw.x, gold.y - claw.y);
+                            break;
+                        }
+                    }
+                }
+            }
+            else if (claw.state === 'RETRACT') {
+                let currentRetractSpeed = claw.baseRetractSpeed;
+                if (claw.grabbedGold) {
+                    currentRetractSpeed *= claw.grabbedGold.weight; // Slow down based on weight
+                }
+                
+                claw.length -= currentRetractSpeed;
+
+                // Update grabbed gold position
+                if (claw.grabbedGold) {
+                    claw.grabbedGold.x = claw.x + claw.length * Math.sin(claw.angle);
+                    claw.grabbedGold.y = claw.y + claw.length * Math.cos(claw.angle);
+                }
+
+                // Fully retracted
+                if (claw.length <= BASE_CLAW_LENGTH) {
+                    claw.length = BASE_CLAW_LENGTH;
+                    claw.state = 'SWING';
+                    
+                    if (claw.grabbedGold) {
+                        // Got gold! Trigger question
+                        triggerQuestion(claw.grabbedGold);
+                        claw.grabbedGold = null;
+                    } else if (golds.length === 0) {
+                        checkLevelComplete();
+                    }
+                }
+            }
+        }
+
+        function draw() {
+            // Clear canvas is not strictly needed if we draw background, but good practice
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw Sky/Surface line
+            ctx.fillStyle = '#87CEEB'; // Sky blue
+            ctx.fillRect(0, 0, width, MINER_Y);
+            
+            // Draw Grass line
+            ctx.fillStyle = '#2E8B57';
+            ctx.fillRect(0, MINER_Y, width, 15);
+
+            // Draw Miner (Simple shapes)
+            drawMiner();
+
+            // Draw Gold
+            for (let gold of golds) {
+                drawGold(gold.x, gold.y, gold.radius);
+            }
+
+            // Draw Claw (Rope + Hook)
+            drawClaw();
+        }
+
+        function drawMiner() {
+            ctx.save();
+            ctx.translate(width / 2, MINER_Y - 20);
+            
+            // Cart
+            ctx.fillStyle = '#4A4A4A';
+            ctx.fillRect(-30, 0, 60, 20);
+            // Wheels
+            ctx.fillStyle = '#1A1A1A';
+            ctx.beginPath(); ctx.arc(-20, 20, 8, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(20, 20, 8, 0, Math.PI * 2); ctx.fill();
+            
+            // Miner body
+            ctx.fillStyle = '#D2691E'; // Shirt
+            ctx.fillRect(-10, -20, 20, 20);
+            // Head
+            ctx.fillStyle = '#FFC0CB'; // Skin
+            ctx.beginPath(); ctx.arc(0, -30, 10, 0, Math.PI * 2); ctx.fill();
+            // Hat
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath(); ctx.arc(0, -32, 11, Math.PI, 0); ctx.fill();
+            ctx.fillRect(-15, -32, 30, 4);
+
+            // Spool mechanism
+            ctx.fillStyle = '#666';
+            ctx.beginPath(); ctx.arc(0, 10, 12, 0, Math.PI * 2); ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawClaw() {
+            ctx.save();
+            ctx.translate(claw.x, claw.y);
+            ctx.rotate(-claw.angle); // -angle because canvas rotation is clockwise, but our math logic treats pos angle as left/right depending on sin. Let's align it.
+            // Actually, ctx.rotate is clockwise. Our math: x = sin(angle), y = cos(angle). 
+            // If angle is positive, x is positive (right). 
+            // ctx.rotate(positive) turns clockwise (right). So it's just ctx.rotate(-claw.angle) to match.
+            // Let's re-verify: if angle > 0, sin(angle) > 0. So tip moves right.
+            // ctx.rotate(-angle) rotates CCW. We want CW. So `ctx.rotate(claw.angle)` is correct.
+            // Wait, standard math: tipX = x + sin(ang)*len, tipY = y + cos(ang)*len.
+            // At ang=0, (0, len). At ang=PI/2, (len, 0).
+            // Let's just draw manually to avoid rotation confusion.
+            ctx.restore();
+
+            const tipX = claw.x + claw.length * Math.sin(claw.angle);
+            const tipY = claw.y + claw.length * Math.cos(claw.angle);
+
+            // Draw Rope
+            ctx.beginPath();
+            ctx.moveTo(claw.x, claw.y + 10); // Start slightly below miner
+            ctx.lineTo(tipX, tipY);
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Draw Hook at tip
+            ctx.save();
+            ctx.translate(tipX, tipY);
+            ctx.rotate(-claw.angle); // Rotate hook to face direction
+
+            ctx.strokeStyle = '#999';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            
+            // Left prong
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-10, 15);
+            ctx.lineTo(-5, 20);
+            ctx.stroke();
+
+            // Right prong
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(10, 15);
+            ctx.lineTo(5, 20);
+            ctx.stroke();
+            
+            // Center pin
+            ctx.fillStyle = '#555';
+            ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI*2); ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawGold(x, y, radius) {
+            ctx.save();
+            ctx.translate(x, y);
+            
+            // Simple gold nugget polygon
+            ctx.fillStyle = '#FFD700'; // Gold color
+            ctx.strokeStyle = '#DAA520';
+            ctx.lineWidth = 2;
+
+            ctx.beginPath();
+            const sides = 6;
+            for (let i = 0; i < sides; i++) {
+                const angle = i * (Math.PI * 2) / sides;
+                // Add some irregularity
+                const r = radius * (0.8 + 0.4 * (Math.sin(x*i + y) * 0.5 + 0.5)); 
+                if (i === 0) ctx.moveTo(Math.cos(angle) * r, Math.sin(angle) * r);
+                else ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Highlight
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.beginPath();
+            ctx.arc(-radius/3, -radius/3, radius/4, 0, Math.PI*2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // --- 5. INTERACTION & LOGIC CONTROL ---
+
+        // Input handler
+        function shootClaw(e) {
+            // Prevent shooting if UI is clicked or game is not playing
+            if (e && e.target.tagName === 'BUTTON') return;
+            
+            if (gameState === 'PLAYING' && claw.state === 'SWING') {
+                claw.state = 'SHOOT';
+            }
+        }
+
+        window.addEventListener('pointerdown', shootClaw);
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowDown') {
+                shootClaw();
+            }
+        });
+
+        // --- 6. QUESTION MECHANIC ---
+        const modal = document.getElementById('questionModal');
+        const questionText = document.getElementById('questionText');
+        const answersContainer = document.getElementById('answersContainer');
+        const feedbackBox = document.getElementById('feedbackBox');
+        const continueBtn = document.getElementById('continueBtn');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const levelDisplay = document.getElementById('levelDisplay');
+
+        function triggerQuestion(goldObj) {
+            gameState = 'PAUSED';
+            currentGoldValue = goldObj.points;
+            
+            // Remove gold from array
+            golds = golds.filter(g => g !== goldObj);
+
+            // Fetch question
+            const qData = questionBank[currentQuestionIndex];
+            
+            // Setup UI
+            questionText.innerText = qData.q;
+            answersContainer.innerHTML = '';
+            feedbackBox.classList.add('hidden');
+            feedbackBox.className = 'hidden mt-6 p-4 rounded-xl text-center font-bold text-lg animate-popIn'; // Reset classes
+            continueBtn.classList.add('hidden');
+
+            qData.options.forEach((opt, index) => {
+                const btn = document.createElement('button');
+                btn.className = 'w-full text-left bg-gray-100 hover:bg-blue-50 border-2 border-gray-200 hover:border-blue-400 p-4 rounded-xl text-lg font-medium transition-all active:scale-95 text-gray-800';
+                btn.innerText = `${String.fromCharCode(65 + index)}. ${opt}`;
+                btn.onclick = () => handleAnswer(index, qData.ans, btn);
+                answersContainer.appendChild(btn);
+            });
+
+            modal.classList.remove('hidden');
+
+            // Cycle question index
+            currentQuestionIndex++;
+            if (currentQuestionIndex >= questionBank.length) {
+                currentQuestionIndex = 0;
+                shuffleArray(questionBank);
+            }
+        }
+
+        function handleAnswer(selectedIndex, correctIndex, clickedBtn) {
+            // Disable all buttons
+            const buttons = answersContainer.querySelectorAll('button');
+            buttons.forEach(btn => {
+                btn.disabled = true;
+                btn.classList.remove('hover:bg-blue-50', 'hover:border-blue-400', 'active:scale-95');
+                btn.classList.add('opacity-80', 'cursor-not-allowed');
+            });
+
+            feedbackBox.classList.remove('hidden');
+            continueBtn.classList.remove('hidden');
+
+            if (selectedIndex === correctIndex) {
+                // Correct
+                clickedBtn.classList.add('bg-green-100', 'border-green-500', 'text-green-800', 'shadow-md');
+                clickedBtn.classList.remove('bg-gray-100', 'border-gray-200');
+                
+                feedbackBox.classList.add('bg-green-100', 'text-green-700', 'border-2', 'border-green-500');
+                feedbackBox.innerHTML = `🎉 Tuyệt vời! Bạn trả lời đúng và nhận được <span class="text-2xl">${currentGoldValue}</span> điểm!`;
+                
+                score += currentGoldValue;
+                scoreDisplay.innerText = score;
+            } else {
+                // Wrong
+                clickedBtn.classList.add('bg-red-100', 'border-red-500', 'text-red-800');
+                clickedBtn.classList.remove('bg-gray-100', 'border-gray-200');
+                
+                // Highlight correct answer
+                buttons[correctIndex].classList.add('bg-green-100', 'border-green-500', 'text-green-800', 'border-2');
+                buttons[correctIndex].classList.remove('bg-gray-100', 'border-gray-200');
+
+                feedbackBox.classList.add('bg-red-100', 'text-red-700', 'border-2', 'border-red-500');
+                feedbackBox.innerHTML = `❌ Sai rồi! Đáp án đúng là <b>${String.fromCharCode(65 + correctIndex)}</b>. Bạn vuột mất điểm cục vàng này.`;
+            }
+        }
+
+        continueBtn.onclick = () => {
+            modal.classList.add('hidden');
+            
+            // Check if level complete
+            checkLevelComplete();
+
+            if (gameState !== 'LEVEL_COMPLETE') {
+                gameState = 'PLAYING';
+            }
+        };
+
+        function checkLevelComplete() {
+            if (golds.length === 0) {
+                gameState = 'LEVEL_COMPLETE';
+                document.getElementById('levelCompleteModal').classList.remove('hidden');
+            }
+        }
+
+        // --- 7. START & LEVEL MANAGEMENT ---
+        document.getElementById('startBtn').addEventListener('click', () => {
+            document.getElementById('startScreen').classList.add('hidden');
+            initLevel();
+            gameState = 'PLAYING';
+            gameLoop();
+        });
+
+        document.getElementById('nextLevelBtn').addEventListener('click', () => {
+            document.getElementById('levelCompleteModal').classList.add('hidden');
+            level++;
+            levelDisplay.innerText = level;
+            // Increase difficulty
+            claw.swingSpeed = Math.min(0.06, claw.swingSpeed + 0.005);
+            
+            initLevel();
+            gameState = 'PLAYING';
+        });
+
+        function initLevel() {
+            claw.state = 'SWING';
+            claw.length = BASE_CLAW_LENGTH;
+            claw.angle = 0;
+            claw.grabbedGold = null;
+            generateGolds();
+        }
+
+    </script>
+</body>
+</html>
